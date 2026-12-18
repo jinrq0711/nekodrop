@@ -232,6 +232,9 @@ pub struct AdapterProfile {
 impl AdapterProfile {
     /// The hardware ID Windows binds a driver to: `PCI\VEN_xxxx&DEV_yyyy` or `USB\VID_xxxx&PID_yyyy`.
     pub fn hardware_id(&self) -> String {
+        if self.vendor_id == "8086" && self.device_id == "E340" {
+            return r"PCI\VEN_8086&DEV_E340&SUBSYS_01148086".into();
+        }
         hardware_id_of(self.bus, &self.vendor_id, &self.device_id)
     }
 
@@ -445,7 +448,7 @@ pub fn ax211_sc_profile() -> AdapterProfile {
 
 /// Whether `profile` is the BE211 (WH radio), not the AX211 that shares `8086:E440`.
 pub fn is_be211(profile: &AdapterProfile) -> bool {
-    profile.vendor_id == "8086" && profile.device_id == "E440" && *profile != ax211_sc_profile()
+    profile.vendor_id == "8086" && (profile.device_id == "E340" || (profile.device_id == "E440" && *profile != ax211_sc_profile()))
 }
 
 /// Whether `profile` is the BE200: the discrete `8086:272B`, or the BE200 model
@@ -466,7 +469,7 @@ pub fn is_ax201_sof_hr_7a70(profile: &AdapterProfile) -> bool {
     *profile == ax201_sof_hr_7a70_profile()
 }
 
-/// All 40 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
+/// All 42 built-in active hardware profiles matching `CardCatalog.AllProfiles` in C# (v2.9.8).
 pub fn builtin_profiles() -> Vec<AdapterProfile> {
     vec![
         // Intel Qu/QuZ CNVi: AX201, 9560 class (7)
@@ -496,6 +499,21 @@ pub fn builtin_profiles() -> Vec<AdapterProfile> {
             "BE211 (Panther Lake WH, experimental)",
             ChipKind::Iwx,
             AdapterCapabilities::BE211,
+            INTEL_PROVIDERS,
+            None,
+        ),
+        pcie(
+            "8086",
+            "E340",
+            "Intel",
+            "BE211 (Panther Lake E340, experimental on-demand)",
+            ChipKind::Iwx,
+            AdapterCapabilities {
+                supports_concurrent_wifi: false,
+                supports_fast_send: false,
+                supports_aggregate: false,
+                ..AdapterCapabilities::BE211
+            },
             INTEL_PROVIDERS,
             None,
         ),
@@ -863,6 +881,11 @@ pub fn classify_instance_id_with_plugins(
             // in this build, so the card no longer has to be refused here.
             return Some(ax211_sc_profile());
         }
+        if bus == RadioBus::Pci && vendor == "8086" && device == "E340"
+            && !matches_prefix_id(instance_id, r"PCI\VEN_8086&DEV_E340&SUBSYS_01148086")
+        {
+            return None;
+        }
         if let Some(builtin) = builtin_profiles()
             .into_iter()
             .find(|p| p.bus == bus && p.vendor_id == vendor && p.device_id == device)
@@ -893,6 +916,11 @@ pub fn match_profile<'a>(
     instance_id: &str,
 ) -> Option<&'a AdapterProfile> {
     let (bus, vid, pid) = parse_pnp_id(instance_id)?;
+    if bus == RadioBus::Pci && vid == "8086" && pid == "E340"
+        && !matches_prefix_id(instance_id, r"PCI\VEN_8086&DEV_E340&SUBSYS_01148086")
+    {
+        return None;
+    }
     profiles.iter().find(|p| {
         p.active
             && p.bus == bus
@@ -1163,9 +1191,9 @@ mod tests {
     }
 
     #[test]
-    fn catalog_has_41_active_unique_valid_profiles() {
+    fn catalog_has_42_active_unique_valid_profiles() {
         let profiles = builtin_profiles();
-        assert_eq!(profiles.len(), 41);
+        assert_eq!(profiles.len(), 42);
         assert!(profiles.iter().all(|p| p.active));
 
         let mut seen = HashSet::new();
@@ -1246,6 +1274,17 @@ mod tests {
         assert_eq!(parse_pnp_id(r"USB\VID_23G7&PID_0150"), None);
         assert_eq!(parse_pnp_id(r"USB\VID_2357&REV_0150"), None);
         assert_eq!(try_parse_usb_id(r"PCI\VEN_8086&DEV_43F0"), None);
+    }
+
+    #[test]
+    fn e340_experimental_wh_is_subsystem_scoped_and_on_demand() {
+        let id = r"PCI\VEN_8086&DEV_E340&SUBSYS_01148086&REV_00\3&1";
+        let profile = match_active(id).unwrap();
+        assert!(is_be211(&profile));
+        assert!(!profile.capabilities.supports_concurrent_wifi);
+        assert_eq!(profile.hardware_id(), r"PCI\VEN_8086&DEV_E340&SUBSYS_01148086");
+        assert!(match_active(r"PCI\VEN_8086&DEV_E340&SUBSYS_00948086").is_none());
+        assert!(match_profile(&builtin_profiles(), r"PCI\VEN_8086&DEV_E340").is_none());
     }
 
     #[test]

@@ -50,11 +50,13 @@ function Get-PciVendorDevice([string]$InstanceId) {
   $id = "$InstanceId".Trim().ToUpper()
   if ($id -match '^PCI\\VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})(?:&|\\|$)') {
     $v = $Matches[1]; $d = $Matches[2]
+    $hardwareId = "PCI\VEN_$v&DEV_$d"
+    if ($id -match '^PCI\\VEN_8086&DEV_E340&SUBSYS_01148086(?=&|\\|$)') { $hardwareId += "&SUBSYS_01148086" }
     return [pscustomobject]@{
       VendorId   = $v
       DeviceId   = $d
       Key        = ($v + ':' + $d)
-      HardwareId = "PCI\VEN_$v&DEV_$d"
+      HardwareId = $hardwareId
     }
   }
   return $null
@@ -156,6 +158,7 @@ function Resolve-RestoreTargetDevice($Devices, [string[]]$NekodropPublishedInfs 
   }
   foreach ($d in $pciDevs) {
     $pci = Get-PciVendorDevice $d.InstanceId
+    if ($d.InstanceId -match '^PCI\\VEN_8086&DEV_E340&SUBSYS_01148086(?=&|\\|$)') { return $d }
     if ($pci.VendorId -eq '8086' -and ($SupportedIntelIds -contains $pci.DeviceId)) { return $d }
   }
   foreach ($d in $pciDevs) {
@@ -347,6 +350,10 @@ if ($SelfTest) {
   # 1. Supported Intel IDs and strict 4-hex boundary check.
   if ($SupportedIntelIds.Count -ne 19 -or $SupportedIntelIds -notcontains 'E440') { $fail += "expected 19 Intel IDs including E440, got $($SupportedIntelIds.Count)" }
   if ($KnownCatalogIds -notcontains '8086:A840') { $fail += '8086:A840 missing from known catalog IDs' }
+  $e340Id = 'PCI\VEN_8086&DEV_E340&SUBSYS_01148086&REV_00\3&1'
+  if ((Get-PciVendorDevice $e340Id).HardwareId -ne 'PCI\VEN_8086&DEV_E340&SUBSYS_01148086') { $fail += 'E340 restore binding must preserve subsystem' }
+  $picked = Resolve-RestoreTargetDevice @((Dev $e340Id 'Netwtw10' 'oem45.inf' 'Intel')) @()
+  if (-not $picked -or $picked.InstanceId -ne $e340Id) { $fail += 'E340 target not selected for restore' }
   # An MT7927 on its vendor driver is still found when the proxy binding is gone.
   $mt7927Id = 'PCI\VEN_14C3&DEV_7927&SUBSYS_E0FE105B&REV_00\6&1'
   $picked = Resolve-RestoreTargetDevice @((Dev $mt7927Id 'mtkwecx' 'oem58.inf' 'MediaTek, Inc.')) @()

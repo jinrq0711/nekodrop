@@ -78,7 +78,7 @@ constexpr bool is_ax201_sof_hr2(uint16_t device, uint32_t subsystem_id, uint32_t
 /* The PCI device IDs nekodrop binds to (the register proxy's INF lists the same). */
 constexpr uint16_t kDeviceIds[] = {0x02F0, 0x06F0, 0x34F0, 0x3DF0, 0x4DF0, 0x43F0, 0xA0F0, 0x2723,
                                    0x2725, 0x7A70, 0x7AF0, 0x51F0, 0x51F1, 0x54F0, 0x7F70, 0x7740,
-                                   0xA840, 0x7E40, 0xE440};
+                                   0xA840, 0x7E40, 0xE440, 0xE340};
 
 /* --family <name>: a representative device ID of each family, for a card
  * the user matched to a model by hand (Settings, "Wi-Fi card"). The keys are
@@ -120,7 +120,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
   case 0x7740: case 0xA840: /* iwl_bz_mac_cfg: integrated Bz (AX203/AX211, BE201) */
     c.ax210 = true; c.bz = true;
     c.xtal_latency = 12000; c.ltr_delay = kLtr2500; c.low_latency_xtal = true; break;
-  case 0xE440: /* iwl_sc_mac_cfg: integrated Sc (AX211 Panther Lake / BE211) */
+  case 0xE340: case 0xE440: /* iwl_sc_mac_cfg: integrated Sc (AX211 Panther Lake / BE211) */
     c.ax210 = true; c.bz = true;
     c.xtal_latency = 12000; c.ltr_delay = kLtr2500; c.low_latency_xtal = true; break;
   case 0x2720: c.why = "Intel QnJ (8086:2720): its firmware (QuQnj, API 48) is not shipped upstream"; return c;
@@ -202,7 +202,7 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
       c.why = "unknown radio type " + std::to_string(rf) + " on a Gl MAC"; return c;
     }
   } else if (c.bz) {
-    if (device == 0xE440) { /* Sc MAC: 8086:E440 (Panther Lake).
+    if (device == 0xE440 || device == 0xE340) { /* Sc MAC: 8086:E440 (Panther Lake).
                        * GF radio (rf_id 0x2010d000): core-100 sc-a0-gf firmware, upstream tested.
                        * WH radio (rf_id 0x2011xxxx, rf type 0x113): BE211. Linux aliases
                        * iwl_rf_wh to iwl_rf_fm but keeps a separate image
@@ -212,8 +212,12 @@ inline CardInfo select(uint16_t device, uint32_t hw_rev, uint32_t rf_id, uint32_
                        * client link needs the AWDL listener created after association, so
                        * it takes late_listener like BE200/BE201 (which also gives it the
                        * buffered macro-TDMA yield in radio_main). */
+      if (device == 0xE340 && (subsystem_id != 0x01148086 || !wh)) {
+        c.why = "E340 experimental support requires subsystem 01148086 and WH RF";
+        return c;
+      }
       if (mac != 0x48 || !(gf || wh)) {
-        c.why = "Intel Wi-Fi 7 (8086:E440) with RF type " + std::to_string(rf) +
+        c.why = "Intel Panther Lake Wi-Fi with RF type " + std::to_string(rf) +
                 ": only the GF (AX211) and WH (BE211) radios are ported";
         return c;
       }

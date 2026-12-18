@@ -133,6 +133,7 @@ $WifiKinds = @{
   'supported-rtl-usb' = @('supported by nekodrop (on-demand AirDrop, USB WinUSB backend)', 'Windows keeps Wi-Fi normally; nekodrop takes the adapter only during AirDrop transfers.')
   'intel-fw'      = @('not supported: its firmware is not shipped upstream', 'nekodrop runs the Intel cards whose firmware ForbiddenItlwm ships (API 68); this one has none there.')
   'intel-old'     = @('not supported: an older Intel generation that needs a separate radio driver', 'Adding its ID is not enough, so nekodrop has no plan for it. An Intel AX200 or AX210 works if the laptop accepts another card.')
+  'supported-intel-e340' = @('experimental on-demand support, hardware validation pending', 'Windows keeps Wi-Fi normally; only the identified BE211 subsystem can be taken for testing.')
   'intel-be-exp'  = @('supported by nekodrop (experimental, Concurrent Wi-Fi beside AirDrop or on-demand)', 'Joins Wi-Fi beside AirDrop or runs on demand while Windows keeps Wi-Fi. Please post a diagnostic report in an issue whether it works or not.')
   'intel-be211'   = @('not supported: Intel BE211 uses an unported WH radio', 'The BE211 needs different firmware from the BE201 despite sharing PCI ID 8086:A840.')
   'intel-be'      = @('not supported: this Intel Wi-Fi 7 card is not ported yet', 'Among Intel Wi-Fi 7 cards nekodrop runs only the BE200, the BE201 and the Panther Lake BE211, all experimental; others need a port (docs/BE200.md).')
@@ -187,6 +188,7 @@ function Classify-WifiCard([string]$InstanceId, [string]$FriendlyName = '') {
     # A840 on these subsystems is an AX211 (GF radio), not a BE201 (#383).
     elseif ($id -match '^PCI\\VEN_8086&DEV_A840&SUBSYS_009[048C]8086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Wi-Fi 6E, CNVi)' }
     elseif ($id -match '^PCI\\VEN_8086&DEV_E440&SUBSYS_00948086(?=&|\\|$)') { $kind = 'supported'; $chip = 'Intel AX211 (Panther Lake GF)' }
+    elseif ($id -match '^PCI\\VEN_8086&DEV_E340&SUBSYS_01148086(?=&|\\|$)') { $kind = 'supported-intel-e340'; $chip = 'Intel BE211 (Panther Lake E340)' }
     elseif (Test-UnportedBe211 $id $FriendlyName) { $kind = 'intel-be211'; $chip = 'Intel BE211 (Wi-Fi 7, CNVi)' }
     elseif ($WifiChips.ContainsKey($key)) { $kind = $WifiChips[$key][0]; $chip = $WifiChips[$key][1] }
     elseif ($vendor -eq '8086' -and $SupportedIntelIds -contains $device) { $kind = 'supported'; $chip = 'Intel Wi-Fi 6/6E' }
@@ -622,6 +624,7 @@ if ($SelfTest) {
     $id = if ($d -eq 'E440') { 'PCI\VEN_8086&DEV_E440&SUBSYS_00948086' } else { "PCI\VEN_8086&DEV_$d" }
     if ((Classify-WifiCard $id).Kind -ne $kind) { $fail += "8086:$d not classified as $kind" }
   }
+  if ((Classify-WifiCard 'PCI\VEN_8086&DEV_E340&SUBSYS_01148086').Kind -ne 'supported-intel-e340' -or (Classify-WifiCard 'PCI\VEN_8086&DEV_E340&SUBSYS_00948086').Kind -ne 'intel-be') { $fail += 'E340 report target selection incorrect' }
   if ((Classify-WifiCard 'PCI\VEN_8086&DEV_E440&SUBSYS_01148086').Kind -ne 'intel-be-exp') { $fail += 'E440 BE211 must report as experimental' }
   # Ethernet chips must never be taken for Wi-Fi by their ID.
   foreach ($eth in 'PCI\VEN_10EC&DEV_8168', 'PCI\VEN_10EC&DEV_8125', 'PCI\VEN_8086&DEV_15F3', 'PCI\VEN_8086&DEV_15BC', 'PCI\VEN_14E4&DEV_16B1') {

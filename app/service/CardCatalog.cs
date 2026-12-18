@@ -53,7 +53,8 @@ public sealed record AdapterProfile(string VendorId, string DeviceId, string Ven
     public string Bus { get; init; } = CardCatalog.PciBus;
 
     /// <summary>The hardware ID Windows binds a driver to (UpdateDriverForPlugAndPlayDevices).</summary>
-    public string HardwareId => CardCatalog.HardwareIdOf(Bus, VendorId, DeviceId);
+    public string HardwareId => VendorId == "8086" && DeviceId == "E340"
+        ? @"PCI\VEN_8086&DEV_E340&SUBSYS_01148086" : CardCatalog.HardwareIdOf(Bus, VendorId, DeviceId);
 
     /// <summary>The proxy INF's name without extension, as found inside a renamed oemNN.inf (issue #12).</summary>
     public string ProxyInfStem => Path.GetFileNameWithoutExtension(ProxyInfName);
@@ -158,6 +159,9 @@ public static class CardCatalog
         // locally. The same PCI ID on the 0094 subsystem is Intel's AX211 (GF radio) and
         // is classified separately below.
         new AdapterProfile("8086", "E440", "Intel", "BE211 (Panther Lake WH, experimental)", ChipKind.Iwx, Be211Caps,
+            ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
+        new AdapterProfile("8086", "E340", "Intel", "BE211 (Panther Lake E340, experimental on-demand)", ChipKind.Iwx,
+            new(false, false, false, 0x2000, SupportsHotMacRotation: false),
             ProxyInf, ProxyService, ProxyProvider, IntelProviders, Active: true),
         // Intel BE201 (Bz CNVi, FM radio): iwxradio identifies it by PCI ID.
         new AdapterProfile("8086", "A840", "Intel", "BE201 (experimental)", ChipKind.Iwx, Be201Caps,
@@ -336,7 +340,7 @@ public static class CardCatalog
     /// <summary>8086:E440 on subsystem 0094 is Intel's AX211 (GF radio), not the BE211 (WH).</summary>
     internal static readonly AdapterProfile Ax211Sc = Intel("E440", "AX211 (Panther Lake GF, experimental)");
     /// <summary>Whether the profile is the BE211 (WH radio), not the AX211 that shares 8086:E440.</summary>
-    public static bool IsBe211(AdapterProfile profile) => profile.VendorId == "8086" && profile.DeviceId == "E440" && profile != Ax211Sc;
+    public static bool IsBe211(AdapterProfile profile) => profile.VendorId == "8086" && (profile.DeviceId == "E340" || (profile.DeviceId == "E440" && profile != Ax211Sc));
     /// <summary>Whether the profile is the BE200: 8086:272B, or the BE200 model chosen in settings.</summary>
     public static bool IsBe200(AdapterProfile profile) =>
         profile.VendorId == "8086" &&
@@ -361,6 +365,7 @@ public static class CardCatalog
              * GF radio (AX211) on subsystem 0094. Both are taken now: the WH radio's Sc
              * port is in this build, so the card no longer has to be refused here. */
             if (MatchesPrefixId(instanceId, @"PCI\VEN_8086&DEV_E440&SUBSYS_00948086")) return Ax211Sc;
+            if (vendor == "8086" && device == "E340" && !MatchesPrefixId(instanceId, @"PCI\VEN_8086&DEV_E340&SUBSYS_01148086")) return null;
             if (AllProfiles.FirstOrDefault(profile => profile.Bus == bus && profile.VendorId == vendor && profile.DeviceId == device) is { } builtin)
                 return builtin;
         }
@@ -529,10 +534,10 @@ public static class CardCatalog
         // The Intel IDs checked below, plus the Ma AX211 (7E40), BE200, RTL8852CE, RTL8852BE (B852/B85B),
         // RTL8922AE (8922/892B), RTL8821CE (C821), MT7902, MT7925 and its RZ717 ID (#195),
         // five MT7922/MT7921/MT7920 IDs, three MT7927 IDs, the RTL8832CU USB adapter and
-        // the RTL8821CU USB adapter: 41 active profiles.
+        // the RTL8821CU USB adapter: 42 active profiles.
         string[] intel = ["43F0", "A0F0", "02F0", "06F0", "34F0", "3DF0", "4DF0",
                           "2723", "2725", "7A70", "7AF0", "51F0", "51F1", "54F0", "7F70", "7740", "A840", "7E40", "E440"];
-        Check(ActiveProfiles.Count == intel.Length + 22, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 22}");
+        Check(ActiveProfiles.Count == intel.Length + 23, $"{ActiveProfiles.Count} active profiles, expected {intel.Length + 23}");
         Check(AllProfiles.Count == ActiveProfiles.Count, $"{AllProfiles.Count} total profiles, expected {ActiveProfiles.Count}");
         foreach (var dev in intel)
         {
@@ -556,6 +561,9 @@ public static class CardCatalog
             }
         }
 
+        var e340Wh = MatchActive(@"PCI\VEN_8086&DEV_E340&SUBSYS_01148086");
+        Check(e340Wh is not null && IsBe211(e340Wh) && !e340Wh.Capabilities.SupportsConcurrentWifi &&
+              MatchActive(@"PCI\VEN_8086&DEV_E340&SUBSYS_00948086") is null, "E340 must be subsystem-scoped and on-demand");
         var e440Wh = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_41108086");
         var e440WhOem = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_01148086");
         var e440Gf = MatchActive(@"PCI\VEN_8086&DEV_E440&SUBSYS_00948086");

@@ -189,6 +189,13 @@ int main(int argc, char **argv) {
     const CardInfo so_card = cards::select(0x7AF0, 0x370, 0x0010d000);
     const CardInfo be211_card = cards::select(0xE440, 0x480, 0x00113000);
     const CardInfo e440_gf_card = cards::select(0xE440, 0x480, 0x2010d000);
+    const CardInfo e340 = cards::select(0xE340, 0x480, 0x00113000, 0x01148086);
+    if (!e340.known || e340.tested || !e340.wh || e340.firmware != be211_card.firmware ||
+        cards::select(0xE340, 0x480, 0x00113000, 0x00948086).known ||
+        cards::select(0xE340, 0x480, 0x2010d000, 0x01148086).known) {
+      std::printf("FAIL E340 must be experimental Sc/WH on subsystem 01148086 only\n");
+      failures++;
+    }
     if (!late_card.late_listener || !late_7740_card.late_listener || !be200_card.late_listener || !be211_card.late_listener ||
         ax203_card.late_listener || qu_card.late_listener || so_card.late_listener ||
         e440_gf_card.late_listener) {
